@@ -1,0 +1,38 @@
+appId: com.bongocatstudio.app
+productName: BongoCat Studio
+executableName: BongoCatStudio
+npmRebuild: false
+directories:
+  output: release
+  buildResources: assets
+files:
+  - dist/**/*
+  - dist-electron/**/*
+  - characters/**/*
+  - assets/**/*
+  - node_modules/sql.js/dist/sql-wasm.wasm
+  - package.json
+asarUnpack:
+  - node_modules/uiohook-napi/**/*
+  - node_modules/sql.js/dist/sql-wasm.wasm
+win:
+  icon: assets/icon.ico
+  executableName: BongoCatStudio
+  requestedExecutionLevel: asInvoker
+  signAndEditExecutable: false
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: BongoCat Studio
+  artifactName: BongoCatStudio-Setup.exe
+portable:
+  artifactName: BongoCatStudio-Portable.exe
