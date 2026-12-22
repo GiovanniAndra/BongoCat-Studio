@@ -14,16 +14,19 @@ export const MascotApp: React.FC = () => {
   const stageRef = useRef<MascotStage | null>(null);
   const activeCharIdRef = useRef<string | null>(null);
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_APP_SETTINGS);
+  const [overlayStatus, setOverlayStatus] = useState('Inicializando renderizador...');
 
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
 
+    console.info('[overlay] React mounted');
     const stage = new MascotStage({
       container: el,
       transparent: true,
     });
     stageRef.current = stage;
+    let disposed = false;
 
     const gamepadService = new GamepadInputService({
       onSignal: (sig) => {
@@ -64,27 +67,81 @@ export const MascotApp: React.FC = () => {
       });
     };
 
-    const loadCharacter = async (proj: CharacterProject | null) => {
-      if (!proj) return;
-      activeCharIdRef.current = proj.id;
-      await stage.loadProject(
-        proj,
-        (id, rel) => window.bongoApi.resolveAssetDataUrl(id, rel),
-        (id) => window.bongoApi.loadLive2DBundle(id)
-      );
+    let rendererReady = false;
+    let pendingProject: CharacterProject | null | undefined;
+    let loadGeneration = 0;
+    let readyReported = false;
+
+    const reportRendererReady = async () => {
+      if (readyReported || disposed) return;
+      try {
+        await window.bongoApi.reportMascotReady();
+        readyReported = true;
+        console.info('[overlay] Renderer and initial character state ready');
+      } catch (error) {
+        console.error('[overlay] Failed to report renderer readiness:', error);
+      }
     };
 
-    void stage.init().then(async () => {
-      const s = await window.bongoApi.getSettings();
-      setSettings(s);
-      stage.applyAppSettings(s);
-      gamepadService.start();
-      syncInputServices(s);
-      if (s.activeCharacterId) {
-        const active = await window.bongoApi.getCharacter(s.activeCharacterId);
-        await loadCharacter(active);
+    const loadCharacter = async (proj: CharacterProject | null) => {
+      if (disposed) return;
+      pendingProject = proj;
+      if (!rendererReady) return;
+      const generation = ++loadGeneration;
+      if (!proj) {
+        activeCharIdRef.current = null;
+        stage.clearProject();
+        setOverlayStatus('Nenhum personagem ativo. Selecione um personagem no BongoCat Studio.');
+        console.info('[overlay] No active character; showing empty state');
+        return;
       }
-    });
+
+      setOverlayStatus(`Carregando ${proj.name}...`);
+      activeCharIdRef.current = proj.id;
+      try {
+        console.info('[overlay] Loading active character', { characterId: proj.id });
+        await stage.loadProject(
+          proj,
+          (id, rel) => window.bongoApi.resolveAssetDataUrl(id, rel),
+          (id) => window.bongoApi.loadLive2DBundle(id)
+        );
+        if (disposed || generation !== loadGeneration) return;
+        stage.renderInitialFrame();
+        setOverlayStatus('');
+      } catch (error) {
+        if (disposed || generation !== loadGeneration) return;
+        const message = error instanceof Error ? error.message : String(error);
+        console.error(`[overlay] Character load failed: ${message}`);
+        setOverlayStatus(`Não foi possível carregar o personagem: ${message}`);
+      }
+    };
+
+    void stage
+      .init()
+      .then(async () => {
+        if (disposed || stageRef.current !== stage) return;
+        rendererReady = true;
+        console.info('[overlay] Renderer ready; loading settings and active character');
+        const s = await window.bongoApi.getSettings();
+        if (disposed || stageRef.current !== stage) return;
+        setSettings(s);
+        stage.applyAppSettings(s);
+        gamepadService.start();
+        syncInputServices(s);
+        const active = s.activeCharacterId
+          ? await window.bongoApi.getCharacter(s.activeCharacterId)
+          : null;
+        if (disposed || stageRef.current !== stage) return;
+        await loadCharacter(pendingProject === undefined ? active : pendingProject);
+        await reportRendererReady();
+      })
+      .catch((error: unknown) => {
+        if (disposed) return;
+        const message = error instanceof Error ? error.message : String(error);
+        console.error(`[overlay] Renderer initialization failed: ${message}`);
+        setOverlayStatus(`Falha ao iniciar o renderizador: ${message}`);
+        void reportRendererReady();
+      });
 
     const unsubInput = window.bongoApi.onInputSignal((sig) => {
       stage.handleInputSignal(sig);
@@ -97,6 +154,9 @@ export const MascotApp: React.FC = () => {
       stage.applyAppSettings(next);
       syncInputServices(next);
     });
+    const unsubContextMenu = window.bongoApi.onShowMascotContextMenu(() => {
+      void window.bongoApi.showMascotContextMenu();
+    });
     const unsubLive2D = window.bongoApi.onLive2DAction((action) => {
       if (activeCharIdRef.current && action.characterId !== activeCharIdRef.current) return;
       if (action.actionType === 'expression') {
@@ -107,11 +167,24 @@ export const MascotApp: React.FC = () => {
         stage.triggerState(action.targetId);
       }
     });
+    const onWindowError = (event: ErrorEvent) => {
+      console.error('[overlay] Uncaught frontend error:', event.message);
+    };
+    const onUnhandledRejection = (event: PromiseRejectionEvent) => {
+      console.error('[overlay] Unhandled frontend rejection:', event.reason);
+    };
+    window.addEventListener('error', onWindowError);
+    window.addEventListener('unhandledrejection', onUnhandledRejection);
 
     return () => {
+      disposed = true;
+      console.info('[overlay] React unmounted');
+      window.removeEventListener('error', onWindowError);
+      window.removeEventListener('unhandledrejection', onUnhandledRejection);
       unsubInput();
       unsubChar();
       unsubSettings();
+      unsubContextMenu();
       unsubLive2D();
       gamepadService.stop();
       lipSync.stop();
@@ -140,7 +213,31 @@ export const MascotApp: React.FC = () => {
           !canDrag ? ({ WebkitAppRegion: 'no-drag' } as React.CSSProperties) : undefined
         }
       />
-      <div ref={containerRef} style={{ width: '100%', height: '100%' }} />
+      <div ref={containerRef} className="mascot-render-surface" />
+      {overlayStatus && (
+        <div
+          className="mascot-overlay-status"
+          style={{
+            pointerEvents:
+              overlayStatus.startsWith('Falha') ||
+              overlayStatus.startsWith('Não foi possível')
+                ? 'auto'
+                : 'none',
+          }}
+        >
+          {overlayStatus}
+          {(overlayStatus.startsWith('Falha') ||
+            overlayStatus.startsWith('Não foi possível')) && (
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              style={{ display: 'block', margin: '8px auto 0' }}
+            >
+              Tentar novamente
+            </button>
+          )}
+        </div>
+      )}
 
       {!settings.mascotPassThrough && (
         <div className="mascot-hover-controls">

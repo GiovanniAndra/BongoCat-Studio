@@ -1,8 +1,18 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { BrowserWindow, Menu, Tray, app, dialog, globalShortcut, nativeImage } from 'electron';
+import {
+  BrowserWindow,
+  Menu,
+  Tray,
+  app,
+  dialog,
+  globalShortcut,
+  nativeImage,
+  screen,
+} from 'electron';
 import { IPC_CHANNELS } from '../shared/ipc-channels';
 import { AppSettings, Live2DActionTrigger } from '../shared/types';
+import { centerBoundsInWorkArea } from '../shared/window-bounds';
 import { GlobalInputService } from './input/global-input';
 import { registerIpcHandlers } from './ipc/handlers';
 import { DEMO_CHARACTER_ID, ensureDemoCharacterSeeded } from './storage/demo-seed';
@@ -12,6 +22,7 @@ import { createStudioWindow, resolveAppAssetPath } from './window/studio-window'
 
 let studioWindow: BrowserWindow | null = null;
 let mascotWindow: BrowserWindow | null = null;
+let mascotRendererReady = false;
 let tray: Tray | null = null;
 let store: SqliteStudioStore;
 let inputService: GlobalInputService;
@@ -89,12 +100,78 @@ function attachStudioLifecycle(win: BrowserWindow): void {
   });
 }
 
+function attachMascotLifecycle(win: BrowserWindow): void {
+  let reloadAttempted = false;
+  const logOverlay = (message: string, error?: unknown) => {
+    logStartup(`[overlay] ${message}`, error);
+  };
+  const reportOverlayFailure = (message: string, error?: unknown) => {
+    logOverlay(message, error);
+    if (studioWindow && !studioWindow.isDestroyed()) {
+      studioWindow.webContents.send(IPC_CHANNELS.EVENT_MASCOT_STARTUP_ERROR, message);
+    }
+  };
+
+  logOverlay(
+    `BrowserWindow criada com transparent=true, frame=false, alwaysOnTop=${win.isAlwaysOnTop()}, bounds=${JSON.stringify(win.getBounds())}`
+  );
+  win.once('ready-to-show', () => logOverlay('janela pronta para exibição'));
+  win.webContents.on('did-finish-load', () => {
+    logOverlay('frontend do overlay carregado');
+    setTimeout(() => {
+      if (win.isDestroyed()) return;
+      void win.webContents
+        .executeJavaScript(`(() => {
+          const canvas = document.querySelector('#mascot-root canvas');
+          const root = document.getElementById('mascot-root');
+          return {
+            ready: document.readyState,
+            rootChildren: root?.children.length ?? 0,
+            canvasCount: document.querySelectorAll('#mascot-root canvas').length,
+            canvasSize: canvas ? [canvas.width, canvas.height] : null,
+            htmlBackground: getComputedStyle(document.documentElement).backgroundColor,
+            bodyBackground: getComputedStyle(document.body).backgroundColor,
+            renderer: typeof window.bongoApi !== 'undefined'
+          };
+        })()`)
+        .then((state) => logOverlay(`diagnóstico DOM/canvas: ${JSON.stringify(state)}`))
+        .catch((err) => logOverlay('falha ao inspecionar DOM/canvas', err));
+    }, 1200);
+  });
+  win.webContents.on(
+    'did-fail-load',
+    (_event, code, description, validatedURL, isMainFrame) => {
+      if (isMainFrame) {
+        reportOverlayFailure(
+          `Falha ao carregar o frontend (código ${code}): ${description}; URL=${validatedURL}`
+        );
+      }
+    }
+  );
+  win.webContents.on('console-message', (_event, level, message, line, sourceId) => {
+    if (level >= 2 || message.includes('[overlay]')) {
+      logOverlay(`renderer [nível=${level}] ${message} (${sourceId}:${line})`);
+    }
+  });
+  win.webContents.on('render-process-gone', (_event, details) => {
+    logOverlay(`processo renderer encerrou: ${details.reason}`);
+    if (!reloadAttempted && !win.isDestroyed()) {
+      reloadAttempted = true;
+      logOverlay('tentando recuperar o overlay com uma recarga do frontend');
+      win.webContents.reload();
+    } else {
+      reportOverlayFailure(`O processo do renderer encerrou: ${details.reason}`);
+    }
+  });
+  win.on('unresponsive', () => reportOverlayFailure('A janela Overlay não está respondendo.'));
+}
+
 function openOrFocusMascotWindow(): BrowserWindow {
   hiddenByIdle = false;
   lastActivityTimestamp = Date.now();
 
   if (mascotWindow && !mascotWindow.isDestroyed()) {
-    if (!mascotWindow.isVisible()) {
+    if (mascotRendererReady && !mascotWindow.isVisible()) {
       mascotWindow.showInactive();
     }
     applyMascotWindowSettings(mascotWindow, store.getSettings());
@@ -102,15 +179,21 @@ function openOrFocusMascotWindow(): BrowserWindow {
   }
 
   const currentSettings = store.getSettings();
+  mascotRendererReady = false;
   mascotWindow = createMascotWindow(currentSettings, (bounds) => {
     void store.updateSettings({
-      mascotPosition: { x: bounds.x, y: bounds.y },
+      mascotPosition: { x: bounds.x, y: bounds.y, displayId: bounds.displayId },
       mascotSize: { width: bounds.width, height: bounds.height },
     });
   });
 
-  mascotWindow.on('closed', () => {
-    mascotWindow = null;
+  attachMascotLifecycle(mascotWindow);
+  const createdWindow = mascotWindow;
+  createdWindow.on('closed', () => {
+    if (mascotWindow === createdWindow) {
+      mascotWindow = null;
+      mascotRendererReady = false;
+    }
   });
 
   return mascotWindow;
@@ -118,6 +201,7 @@ function openOrFocusMascotWindow(): BrowserWindow {
 
 function closeMascotWindow(): void {
   hiddenByIdle = false;
+  mascotRendererReady = false;
   if (mascotWindow && !mascotWindow.isDestroyed()) {
     mascotWindow.close();
   }
@@ -147,6 +231,17 @@ function registerAppShortcuts(settings: AppSettings): void {
       broadcast(IPC_CHANNELS.EVENT_SETTINGS_CHANGED, updated);
       refreshTrayMenu();
     })();
+  });
+
+  tryRegister(settings.globalShortcuts.showMascotContextMenu, () => {
+    if (
+      mascotRendererReady &&
+      mascotWindow &&
+      !mascotWindow.isDestroyed() &&
+      mascotWindow.isVisible()
+    ) {
+      mascotWindow.webContents.send(IPC_CHANNELS.EVENT_SHOW_MASCOT_CONTEXT_MENU);
+    }
   });
 
   tryRegister(settings.globalShortcuts.toggleMascotVisibility, () => {
@@ -362,18 +457,24 @@ function refreshTrayMenu(): void {
       label: 'Centralizar Mascote (Recuperar Posição)',
       click: () => {
         void (async () => {
+          const primaryDisplay = screen.getPrimaryDisplay();
+          const centeredBounds = centerBoundsInWorkArea(primaryDisplay.workArea, 320, 320);
           openOrFocusMascotWindow();
           if (mascotWindow && !mascotWindow.isDestroyed()) {
             mascotWindow.setMovable(true);
             mascotWindow.setIgnoreMouseEvents(false, { forward: true });
-            mascotWindow.setBounds({ x: 100, y: 100, width: 320, height: 320 });
+            mascotWindow.setBounds(centeredBounds);
           }
           const updated = await store.updateSettings({
             mascotPassThrough: false,
             lockMascotPosition: false,
             mascotVisible: true,
-            mascotPosition: { x: 100, y: 100 },
-            mascotSize: { width: 320, height: 320 },
+            mascotPosition: {
+              x: centeredBounds.x,
+              y: centeredBounds.y,
+              displayId: primaryDisplay.id,
+            },
+            mascotSize: { width: centeredBounds.width, height: centeredBounds.height },
           });
           broadcast(IPC_CHANNELS.EVENT_SETTINGS_CHANGED, updated);
           refreshTrayMenu();
@@ -398,7 +499,12 @@ function startIdleVisibilityWatcher(): void {
     if (!store || !mascotWindow || mascotWindow.isDestroyed()) return;
     const s = store.getSettings();
     if (!s.hideWhenIdle) {
-      if (hiddenByIdle && s.mascotVisible && !mascotWindow.isVisible()) {
+      if (
+        hiddenByIdle &&
+        mascotRendererReady &&
+        s.mascotVisible &&
+        !mascotWindow.isVisible()
+      ) {
         mascotWindow.showInactive();
         hiddenByIdle = false;
       }
@@ -465,7 +571,7 @@ async function bootstrap(): Promise<void> {
     lastActivityTimestamp = Date.now();
     if (hiddenByIdle && mascotWindow && !mascotWindow.isDestroyed()) {
       const cur = store.getSettings();
-      if (cur.mascotVisible) {
+      if (cur.mascotVisible && mascotRendererReady) {
         mascotWindow.showInactive();
       }
       hiddenByIdle = false;
@@ -504,6 +610,15 @@ async function bootstrap(): Promise<void> {
     },
     getMascotWindow: () => mascotWindow,
     openMascotWindow: openOrFocusMascotWindow,
+    markMascotRendererReady: (senderId: number) => {
+      const win = mascotWindow;
+      if (!win || win.isDestroyed() || win.webContents.id !== senderId) {
+        throw new Error('A janela Overlay atual não corresponde ao renderer pronto.');
+      }
+      mascotRendererReady = true;
+      win.showInactive();
+      logStartup('[overlay] Frontend e renderer prontos; janela exibida');
+    },
     closeMascotWindow,
     quitApp: () => {
       isQuitting = true;

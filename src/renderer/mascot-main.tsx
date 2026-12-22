@@ -4,7 +4,13 @@ import './styles/tokens.css';
 import './styles/studio.css';
 import { MascotApp } from './MascotApp';
 
-ReactDOM.createRoot(document.getElementById('mascot-root')!).render(
+const root = document.getElementById('mascot-root');
+if (!root) {
+  throw new Error('The mascot overlay root element is missing.');
+}
+
+console.info('[overlay] Frontend entry loaded');
+ReactDOM.createRoot(root).render(
   <React.StrictMode>
     <MascotApp />
   </React.StrictMode>

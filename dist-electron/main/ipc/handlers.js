@@ -929,7 +929,7 @@ function registerIpcHandlers(deps) {
             charactersDir: store.getCharactersRootDir(),
             dbFilePath: store.getDbFilePath(),
             sdkDir: deps.sdkRootDir,
-            updateCheckNote: 'Versão local 1.0.1 instalada. Sem servidor remoto de auto-atualização configurado.',
+            updateCheckNote: 'Nenhum servidor remoto de atualização está configurado para esta instalação.',
         };
     });
     electron_1.ipcMain.handle(ipc_channels_1.IPC_CHANNELS.SYSTEM_OPEN_STORAGE_DIR, async () => {
@@ -942,6 +942,9 @@ function registerIpcHandlers(deps) {
         return { ok: true };
     });
     // Mascot Window
+    electron_1.ipcMain.handle(ipc_channels_1.IPC_CHANNELS.MASCOT_RENDERER_READY, (event) => {
+        deps.markMascotRendererReady(event.sender.id);
+    });
     electron_1.ipcMain.handle(ipc_channels_1.IPC_CHANNELS.MASCOT_OPEN, async () => {
         const win = deps.openMascotWindow();
         const updated = await store.updateSettings({ mascotVisible: true });
@@ -974,7 +977,7 @@ function registerIpcHandlers(deps) {
             y: Number(bounds.y ?? 80),
             width: Number(bounds.width ?? 320),
             height: Number(bounds.height ?? 320),
-        });
+        }, typeof bounds.displayId === 'number' ? bounds.displayId : undefined);
         const mascot = deps.getMascotWindow();
         if (mascot && !mascot.isDestroyed()) {
             mascot.setBounds(safe);

@@ -1,0 +1,8 @@
+version: 1.0.4
+files:
+  - url: BongoCatStudio-Setup.exe
+    sha512: 1g3W4BWJ9DnppWGXp6BqeBY5TfEfvsmD6JnCe62KCvmkcA0zMOR2hglg4u9HFMnCfOhdw78Y+TiJVycsYytR/g==
+    size: 115082445
+path: BongoCatStudio-Setup.exe
+sha512: 1g3W4BWJ9DnppWGXp6BqeBY5TfEfvsmD6JnCe62KCvmkcA0zMOR2hglg4u9HFMnCfOhdw78Y+TiJVycsYytR/g==
+releaseDate: '2026-12-21T05:48:26.808Z'

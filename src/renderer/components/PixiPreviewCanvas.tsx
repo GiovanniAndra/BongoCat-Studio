@@ -47,7 +47,8 @@ export const PixiPreviewCanvas: React.FC<PixiPreviewCanvasProps> = ({
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<MascotStage | null>(null);
-  const projectIdRef = useRef<string | null>(project?.id ?? null);
+  const projectRef = useRef(project);
+  const stageReadyRef = useRef(false);
   const [activeBadge, setActiveBadge] = useState<string>('Idle');
   const [fpsDisplay, setFpsDisplay] = useState<number>(60);
   const [live2dActive, setLive2dActive] = useState<boolean>(false);
@@ -56,12 +57,13 @@ export const PixiPreviewCanvas: React.FC<PixiPreviewCanvasProps> = ({
   const [bgMode, setBgMode] = useState<StageBg>('checker');
   const draggingRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null);
 
-  projectIdRef.current = project?.id ?? null;
+  projectRef.current = project;
 
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
 
+    let disposed = false;
     let lastTelemetryPush = 0;
     const stage = new MascotStage({
       container: el,
@@ -102,16 +104,28 @@ export const PixiPreviewCanvas: React.FC<PixiPreviewCanvasProps> = ({
       },
     });
     stageRef.current = stage;
-    void stage.init().then(() => {
+    stageReadyRef.current = false;
+    void stage.init().then(async () => {
+      if (disposed || stageRef.current !== stage) return;
       if (settings) {
         stage.applyAppSettings(settings);
       }
-      if (project) {
+      stageReadyRef.current = true;
+      const initialProject = projectRef.current;
+      if (initialProject) {
         void stage.loadProject(
-          project,
+          initialProject,
           (id, rel) => window.bongoApi.resolveAssetDataUrl(id, rel),
           (id) => window.bongoApi.loadLive2DBundle(id)
-        );
+        ).catch((error: unknown) => {
+          if (!disposed) {
+            console.error('[preview] Initial character load failed:', error);
+          }
+        });
+      }
+    }).catch((error: unknown) => {
+      if (!disposed) {
+        console.error('[preview] Renderer initialization failed:', error);
       }
     });
 
@@ -119,7 +133,7 @@ export const PixiPreviewCanvas: React.FC<PixiPreviewCanvasProps> = ({
       stage.handleInputSignal(sig);
     });
     const unsubLive2D = window.bongoApi.onLive2DAction((action) => {
-      if (projectIdRef.current && action.characterId !== projectIdRef.current) return;
+      if (projectRef.current && action.characterId !== projectRef.current.id) return;
       if (action.actionType === 'expression') {
         stage.triggerExpression(action.targetId || null);
       } else if (action.actionType === 'motion') {
@@ -130,20 +144,31 @@ export const PixiPreviewCanvas: React.FC<PixiPreviewCanvasProps> = ({
     });
 
     return () => {
+      disposed = true;
+      stageReadyRef.current = false;
       unsubInput();
       unsubLive2D();
       stage.destroy();
-      stageRef.current = null;
+      if (stageRef.current === stage) {
+        stageRef.current = null;
+      }
     };
   }, []);
 
   useEffect(() => {
-    if (!stageRef.current || !project) return;
-    void stageRef.current.loadProject(
+    const stage = stageRef.current;
+    if (!stage || !stageReadyRef.current) return;
+    if (!project) {
+      stage.clearProject();
+      return;
+    }
+    void stage.loadProject(
       project,
       (id, rel) => window.bongoApi.resolveAssetDataUrl(id, rel),
       (id) => window.bongoApi.loadLive2DBundle(id)
-    );
+    ).catch((error: unknown) => {
+      console.error('[preview] Character load failed:', error);
+    });
   }, [project]);
 
   useEffect(() => {

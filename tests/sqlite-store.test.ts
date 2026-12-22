@@ -17,12 +17,19 @@ describe('SqliteStudioStore Persistence', () => {
       const demo = await ensureDemoCharacterSeeded(store1);
       expect(demo.id).toBe(DEMO_CHARACTER_ID);
       expect(demo.assets.length).toBeGreaterThanOrEqual(4);
+      expect(store1.getSettings().globalShortcuts.showMascotContextMenu).toBe(
+        'CommandOrControl+Shift+K'
+      );
 
       await store1.updateSettings({
         activeCharacterId: demo.id,
         mascotOpacity: 0.85,
         fpsMode: '30',
         autoBehaviorEnabled: true,
+        globalShortcuts: {
+          ...store1.getSettings().globalShortcuts,
+          showMascotContextMenu: 'CommandOrControl+Alt+K',
+        },
       });
       const backupPath = path.join(tmp, 'settings-backup.json');
       await store1.exportSettingsBackup(backupPath);
@@ -40,6 +47,7 @@ describe('SqliteStudioStore Persistence', () => {
       expect(settings.mascotOpacity).toBe(0.85);
       expect(settings.fpsMode).toBe('30');
       expect(settings.autoBehaviorEnabled).toBe(true);
+      expect(settings.globalShortcuts.showMascotContextMenu).toBe('CommandOrControl+Alt+K');
 
       await store2.resetSettingsToDefault(true);
       expect(store2.getSettings().mascotOpacity).toBe(1);

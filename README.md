@@ -5,6 +5,7 @@ Aplicativo desktop profissional para Windows (**Electron 35 + React 18 + TypeScr
 ## Recursos Principais
 
 - **Aplicativo Desktop Transparente no Windows**: janela sem bordas com canal alfa, *Always on Top*, *Mouse Penetration* (pass-through), posicionamento livre, redimensionamento, rotação, opacidade, escala, multi-monitor, *Auto-hide* por inatividade, bandeja do sistema (*System Tray*) e inicialização com o Windows.
+- **Acesso ao menu durante o Pass-Through**: use `Ctrl+Shift+K` para abrir o menu nativo do mascote sem interromper a animação; os atalhos podem ser alterados nas configurações.
 - **Dois Modos de Animação Selecionáveis**:
   - **Modo 1 — Sprite Animation**: PNG, JPG/JPEG, GIF animado, APNG, WebP animado, editor visual de Spritesheet e sequências de imagens com estados independentes (`Idle`, `Typing`, `FastTyping`, `MouseMovement`, `LeftClick`, `RightClick`, `MiddleClick`, `Dragging`, `Gamepad`, `CustomAnimation`).
   - **Modo 2 — Live2D Cubism**: importação completa de `.model3.json` (`.moc3`, texturas, física, pose, `.exp3.json`, `.motion3.json` e áudio), renderizador WebGL Cubism Core (quando o SDK oficial estiver instalado), gerenciador de expressões, motions, parâmetros em tempo real e fallback por sprites.

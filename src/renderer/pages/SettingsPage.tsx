@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { makeId } from '../../core/character-engine/character-loader';
 import { STANDARD_BUTTON_MAP } from '../../core/input-engine/gamepad-service';
+import { centerBoundsInWorkArea } from '../../shared/window-bounds';
 import { InputActivityVisualizer } from '../components/InputActivityVisualizer';
 import type {
   AppLanguage,
@@ -541,9 +542,20 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               <button
                 type="button"
                 className="btn btn-sm"
-                onClick={() =>
-                  void window.bongoApi.setMascotBounds({ x: 100, y: 100, width: 320, height: 320 })
-                }
+                disabled={!displays.some((display) => display.primary)}
+                onClick={() => {
+                  const primaryDisplay = displays.find((display) => display.primary);
+                  if (!primaryDisplay) return;
+                  const bounds = centerBoundsInWorkArea(
+                    primaryDisplay.workArea,
+                    settings.mascotSize.width,
+                    settings.mascotSize.height
+                  );
+                  void window.bongoApi.setMascotBounds({
+                    ...bounds,
+                    displayId: primaryDisplay.id,
+                  });
+                }}
               >
                 <RotateCcw size={14} />
                 <span>Centralizar Padrão</span>
@@ -808,6 +820,21 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                     globalShortcuts: {
                       ...settings.globalShortcuts,
                       togglePassThrough: e.target.value,
+                    },
+                  })
+                }
+              />
+            </div>
+            <div className="field">
+              <label>Atalho — Abrir menu do mascote</label>
+              <input
+                className="input"
+                value={settings.globalShortcuts.showMascotContextMenu}
+                onChange={(e) =>
+                  void onUpdateSettings({
+                    globalShortcuts: {
+                      ...settings.globalShortcuts,
+                      showMascotContextMenu: e.target.value,
                     },
                   })
                 }

@@ -42,6 +42,7 @@ exports.IPC_CHANNELS = {
     // Mascot Window & Context Menu
     MASCOT_OPEN: 'mascot:open',
     MASCOT_CLOSE: 'mascot:close',
+    MASCOT_RENDERER_READY: 'mascot:renderer-ready',
     MASCOT_TOGGLE_PASS_THROUGH: 'mascot:toggle-pass-through',
     MASCOT_SET_BOUNDS: 'mascot:set-bounds',
     MASCOT_GET_DISPLAYS: 'mascot:get-displays',
@@ -59,6 +60,7 @@ exports.IPC_CHANNELS = {
     // Events Main -> Renderer
     EVENT_INPUT_SIGNAL: 'event:input-signal',
     EVENT_ACTIVE_CHARACTER_CHANGED: 'event:active-character-changed',
+    EVENT_MASCOT_STARTUP_ERROR: 'event:mascot-startup-error',
     EVENT_SETTINGS_CHANGED: 'event:settings-changed',
     EVENT_INPUT_STATUS_CHANGED: 'event:input-status-changed',
     EVENT_LIVE2D_ACTION: 'event:live2d-action',

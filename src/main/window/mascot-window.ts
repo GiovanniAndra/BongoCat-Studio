@@ -1,31 +1,27 @@
 import { BrowserWindow, app, screen } from 'electron';
 import path from 'node:path';
 import { AppSettings } from '../../shared/types';
+import { clampBoundsToWorkArea, WindowBounds } from '../../shared/window-bounds';
 
-export function clampBoundsToDisplays(bounds: {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}): { x: number; y: number; width: number; height: number } {
+export function clampBoundsToDisplays(
+  bounds: WindowBounds,
+  displayId?: number
+): WindowBounds {
   const displays = screen.getAllDisplays();
   const targetDisplay =
-    displays.find((d) => {
-      const b = d.workArea;
+    displays.find((display) => display.id === displayId) ??
+    displays.find((display) => {
+      const area = display.workArea;
       return (
-        bounds.x >= b.x - 100 &&
-        bounds.x <= b.x + b.width &&
-        bounds.y >= b.y - 100 &&
-        bounds.y <= b.y + b.height
+        bounds.x >= area.x - 100 &&
+        bounds.x <= area.x + area.width &&
+        bounds.y >= area.y - 100 &&
+        bounds.y <= area.y + area.height
       );
-    }) ?? screen.getPrimaryDisplay();
+    }) ??
+    screen.getPrimaryDisplay();
 
-  const area = targetDisplay.workArea;
-  const width = Math.max(140, Math.min(900, bounds.width));
-  const height = Math.max(140, Math.min(900, bounds.height));
-  const x = Math.max(area.x - Math.floor(width / 2), Math.min(area.x + area.width - 40, bounds.x));
-  const y = Math.max(area.y - Math.floor(height / 2), Math.min(area.y + area.height - 40, bounds.y));
-  return { x, y, width, height };
+  return clampBoundsToWorkArea(bounds, targetDisplay.workArea);
 }
 
 export function applyMascotWindowSettings(win: BrowserWindow, settings: AppSettings): void {
@@ -41,20 +37,21 @@ export function applyMascotWindowSettings(win: BrowserWindow, settings: AppSetti
 
 export function createMascotWindow(
   settings: AppSettings,
-  onBoundsChanged: (bounds: { x: number; y: number; width: number; height: number }) => void
+  onBoundsChanged: (bounds: WindowBounds & { displayId: number }) => void
 ): BrowserWindow {
   const safeBounds = clampBoundsToDisplays({
     x: settings.mascotPosition.x,
     y: settings.mascotPosition.y,
     width: settings.mascotSize.width,
     height: settings.mascotSize.height,
-  });
+  }, settings.mascotPosition.displayId);
 
   const win = new BrowserWindow({
     x: safeBounds.x,
     y: safeBounds.y,
     width: safeBounds.width,
     height: safeBounds.height,
+    show: false,
     minWidth: 140,
     minHeight: 140,
     maxWidth: 900,
@@ -85,7 +82,7 @@ export function createMascotWindow(
     saveTimer = setTimeout(() => {
       if (win.isDestroyed()) return;
       const b = win.getBounds();
-      onBoundsChanged({ x: b.x, y: b.y, width: b.width, height: b.height });
+      onBoundsChanged({ ...b, displayId: screen.getDisplayMatching(b).id });
     }, 250);
   };
 

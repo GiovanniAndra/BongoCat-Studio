@@ -279,6 +279,12 @@ export class Live2DCubismRenderer {
   }
 
   public async loadBundle(bundle: Live2DBundleData): Promise<boolean> {
+    if (!this.gl || !this.program || !this.posBuffer || !this.uvBuffer || !this.idxBuffer) {
+      console.error('[overlay] Live2D WebGL renderer is unavailable; trying sprite fallback');
+      this.unloadModel();
+      return false;
+    }
+
     const sdkReady = await ensureCubismCoreLoaded(bundle.coreScriptSource);
     const win = window as unknown as { Live2DCubismCore?: CubismCoreGlobal };
     if (!sdkReady || !win.Live2DCubismCore) {
@@ -300,6 +306,13 @@ export class Live2DCubismRenderer {
     }
 
     await this.loadTextures(bundle.textures);
+    if (bundle.textures.length === 0 || this.textures.length < bundle.textures.length) {
+      console.error(
+        `[overlay] Live2D textures incomplete: loaded ${this.textures.length}/${bundle.textures.length}`
+      );
+      this.unloadModel();
+      return false;
+    }
     return true;
   }
 
@@ -594,6 +607,14 @@ export class Live2DCubismRenderer {
     gl.attachShader(prog, vs);
     gl.attachShader(prog, fs);
     gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+      const error = gl.getProgramInfoLog(prog) ?? 'unknown program link error';
+      console.error(`[overlay] Live2D shader program link failed: ${error}`);
+      gl.deleteProgram(prog);
+      gl.deleteShader(vs);
+      gl.deleteShader(fs);
+      return;
+    }
     this.program = prog;
     this.posBuffer = gl.createBuffer();
     this.uvBuffer = gl.createBuffer();

@@ -1,3 +1,4 @@
+import 'pixi.js/unsafe-eval';
 import { Application, Container, Rectangle, Sprite, Texture } from 'pixi.js';
 import { AnimationStateMachine, EvaluatedPose } from '../../core/animation-engine';
 import { FaceTrackingSample, InputProcessor } from '../../core/input-engine';
@@ -5,6 +6,7 @@ import {
   Live2DCubismRenderer,
   Live2DRuntimeParameter,
 } from '../live2d/Live2DCubismRenderer';
+import { resolveAnimationRenderPlan } from './render-policy';
 import type {
   AnimationFrame,
   AnimationLayer,
@@ -67,6 +69,7 @@ export class MascotStage {
   private subTextureCache = new Map<string, Texture>();
   private bodyAssetIds = new Set<string>();
   private project: CharacterProject | null = null;
+  private fullFrameSequence = false;
   private stateMachine = new AnimationStateMachine();
   private inputProcessor = new InputProcessor();
 
@@ -113,6 +116,8 @@ export class MascotStage {
   private currentScaleY = 1;
   private loadGeneration = 0;
   private destroyed = false;
+  private initPromise: Promise<void> | null = null;
+  private firstCharacterFrameLogged = false;
 
   constructor(options: MascotStageOptions) {
     this.container = options.container;
@@ -124,7 +129,22 @@ export class MascotStage {
     this.onLive2DStatusChanged = options.onLive2DStatusChanged;
   }
 
-  public async init(): Promise<void> {
+  public init(): Promise<void> {
+    if (this.destroyed) {
+      return Promise.reject(new Error('Cannot initialize a destroyed mascot renderer.'));
+    }
+    if (!this.initPromise) {
+      this.initPromise = this.initialize();
+    }
+    return this.initPromise;
+  }
+
+  private async initialize(): Promise<void> {
+    console.info('[overlay] Pixi renderer initialization started', {
+      width: this.container.clientWidth,
+      height: this.container.clientHeight,
+      devicePixelRatio: window.devicePixelRatio || 1,
+    });
     const app = new Application();
     await app.init({
       resizeTo: this.container,
@@ -133,6 +153,7 @@ export class MascotStage {
       autoDensity: true,
       resolution: (window.devicePixelRatio || 1) * this.resolutionScale,
       powerPreference: this.renderQuality === 'low' ? 'low-power' : 'high-performance',
+      preference: 'webgl',
     });
 
     if (this.destroyed) {
@@ -144,7 +165,24 @@ export class MascotStage {
     app.canvas.style.display = 'block';
     app.canvas.style.width = '100%';
     app.canvas.style.height = '100%';
+    app.canvas.style.position = 'absolute';
+    app.canvas.style.inset = '0';
+    app.canvas.style.pointerEvents = 'none';
     this.container.appendChild(app.canvas);
+    console.info('[overlay] Pixi canvas attached', {
+      width: app.canvas.width,
+      height: app.canvas.height,
+      clientWidth: app.canvas.clientWidth,
+      clientHeight: app.canvas.clientHeight,
+    });
+    app.canvas.addEventListener('webglcontextlost', (event) => {
+      event.preventDefault();
+      console.error('[overlay] WebGL context lost');
+    });
+    app.canvas.addEventListener('webglcontextrestored', () => {
+      console.info('[overlay] WebGL context restored');
+      app.ticker.start();
+    });
 
     this.live2dRenderer = new Live2DCubismRenderer(this.container);
 
@@ -166,6 +204,11 @@ export class MascotStage {
     document.addEventListener('visibilitychange', this.handleVisibilityChange);
     this.applyFpsCap(true);
     app.ticker.add(this.handleTick);
+    console.info('[overlay] Pixi renderer initialized', {
+      canvasWidth: app.canvas.width,
+      canvasHeight: app.canvas.height,
+      renderer: app.renderer.constructor.name,
+    });
   }
 
   public async loadProject(
@@ -174,10 +217,34 @@ export class MascotStage {
     live2dBundleResolver?: (characterId: string) => Promise<Live2DBundleData | null>
   ): Promise<void> {
     const gen = ++this.loadGeneration;
-    this.clearTextures();
+    if (this.live2dActive) {
+      this.onLive2DStatusChanged?.(false);
+    }
+    this.live2dActive = false;
+    this.live2dRenderer?.unloadModel();
+    this.live2dRenderer?.setVisible(false);
+    if (this.app) {
+      this.app.canvas.style.display = 'block';
+    }
+    this.hideProjectSprites();
     this.clearPartSprites();
+    this.clearTextures();
     this.project = project;
-    this.stateMachine.setStates(project.animations, project.initialStateId);
+    const renderPlan = resolveAnimationRenderPlan(
+      project.modelType,
+      Boolean(project.parts?.length),
+      project.animations
+    );
+    this.fullFrameSequence = renderPlan.fullFrameSequence;
+    this.firstCharacterFrameLogged = false;
+    this.stateMachine.setStates(renderPlan.states, project.initialStateId);
+    console.info('[overlay] Loading character project', {
+      characterId: project.id,
+      modelType: project.modelType,
+      fullFrameSequence: this.fullFrameSequence,
+      animationCount: project.animations.length,
+      partCount: project.parts?.length ?? 0,
+    });
 
     if (project.behavior) {
       this.stateMachine.setTuning({
@@ -220,10 +287,21 @@ export class MascotStage {
           }
           this.baseTextures.set(asset.id, tex);
         } catch {
-          // skip unreadable asset cleanly
+          console.error(
+            `[overlay] Failed to decode asset "${asset.name}" (${asset.relativePath})`
+          );
         }
+      } else {
+        console.error(
+          `[overlay] Asset resolver returned no data for "${asset.name}" (${asset.relativePath})`
+        );
       }
     }
+    console.info('[overlay] Character assets loaded', {
+      characterId: project.id,
+      assetCount: project.assets.length,
+      textureCount: this.baseTextures.size,
+    });
 
     if (project.parts && project.parts.length > 0) {
       const sorted = [...project.parts].sort((a, b) => a.zIndex - b.zIndex);
@@ -270,10 +348,13 @@ export class MascotStage {
             this.app.canvas.style.display = 'none';
           }
           this.onLive2DStatusChanged?.(true);
+          console.info('[overlay] Live2D model renderer active', { characterId: project.id });
           return;
         }
       } catch {
-        // Fallback smoothly to PixiJS sprites below
+        console.error(
+          `[overlay] Live2D renderer failed for "${project.name}"; using the project's sprite assets`
+        );
       }
     }
 
@@ -284,6 +365,49 @@ export class MascotStage {
       this.app.canvas.style.display = 'block';
     }
     this.onLive2DStatusChanged?.(false);
+    console.info('[overlay] Sprite renderer active', {
+      characterId: project.id,
+      frameCount: project.animations.reduce((count, state) => count + state.frames.length, 0),
+    });
+    const hasRenderablePart = (project.parts ?? []).some(
+      (part) => part.visible && this.baseTextures.has(part.assetId)
+    );
+    const hasRenderableFrame = project.animations.some((state) =>
+      state.frames.some((frame) => this.baseTextures.has(frame.assetId))
+    );
+    if (!hasRenderablePart && !hasRenderableFrame) {
+      throw new Error('O personagem não possui sprites carregados para exibição no overlay.');
+    }
+  }
+
+  public clearProject(): void {
+    this.loadGeneration++;
+    this.project = null;
+    this.fullFrameSequence = false;
+    this.bodyAssetIds.clear();
+    this.stateMachine.setStates([]);
+    this.hideProjectSprites();
+    this.clearPartSprites();
+    this.clearTextures();
+    if (this.live2dActive) {
+      this.onLive2DStatusChanged?.(false);
+    }
+    this.live2dActive = false;
+    this.live2dRenderer?.unloadModel();
+    this.live2dRenderer?.setVisible(false);
+    if (this.app) {
+      this.app.canvas.style.display = 'block';
+    }
+    console.info('[overlay] Character cleared');
+  }
+
+  public renderInitialFrame(): void {
+    if (!this.app || !this.project) return;
+    this.handleTick();
+    if (!this.live2dActive) {
+      this.app.renderer.render(this.app.stage);
+    }
+    this.logFirstCharacterFrame();
   }
 
   public isLive2DRendererActive(): boolean {
@@ -422,7 +546,7 @@ export class MascotStage {
       }
       this.stateMachine.triggerStateById(trig.targetStateId, signal.timestamp, {
         speedMultiplier: trig.speedMultiplier,
-        layerOverride: trig.targetLayer,
+        layerOverride: this.fullFrameSequence ? 'body' : trig.targetLayer,
       });
     }
   }
@@ -457,6 +581,7 @@ export class MascotStage {
   }
 
   public destroy(): void {
+    if (this.destroyed) return;
     this.destroyed = true;
     document.removeEventListener('visibilitychange', this.handleVisibilityChange);
     if (this.app) {
@@ -500,6 +625,16 @@ export class MascotStage {
     }
     this.partSprites.clear();
     this.partsContainer.removeChildren();
+  }
+
+  private hideProjectSprites(): void {
+    this.onionSkinSprite.visible = false;
+    this.onionSkinSprite.texture = Texture.EMPTY;
+    this.partsContainer.visible = false;
+    for (const sprite of this.layerSprites.values()) {
+      sprite.visible = false;
+      sprite.texture = Texture.EMPTY;
+    }
   }
 
   private clearTextures(): void {
@@ -656,6 +791,17 @@ export class MascotStage {
 
     this.onPoseEvaluated?.(pose);
   };
+
+  private logFirstCharacterFrame(): void {
+    if (this.firstCharacterFrameLogged || !this.project) return;
+    this.firstCharacterFrameLogged = true;
+    console.info('[overlay] First character frame rendered', {
+      characterId: this.project.id,
+      renderer: this.live2dActive ? 'live2d' : 'sprite',
+      canvasWidth: this.app?.canvas.width ?? null,
+      canvasHeight: this.app?.canvas.height ?? null,
+    });
+  }
 
   private renderLayeredPartsRig(
     parts: CharacterPart[],

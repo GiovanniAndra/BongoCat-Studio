@@ -551,6 +551,17 @@
   color: #a7f3d0;
 }
 
+.mascot-window,
+.mascot-window body,
+.mascot-window #mascot-root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: transparent !important;
+}
+
 .mascot-overlay-shell {
   width: 100vw;
   height: 100vh;
@@ -563,7 +574,31 @@
 .mascot-drag-handle {
   position: absolute;
   inset: 0;
+  z-index: 1;
   -webkit-app-region: drag;
+}
+
+.mascot-render-surface {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+}
+
+.mascot-overlay-status {
+  position: absolute;
+  z-index: 2;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  max-width: calc(100% - 32px);
+  padding: 10px 14px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  border-radius: 10px;
+  background: rgba(8, 11, 20, 0.88);
+  color: #e2e8f0;
+  font: 13px/1.45 'Segoe UI', sans-serif;
+  text-align: center;
+  pointer-events: none;
 }
 
 .mascot-hover-controls {

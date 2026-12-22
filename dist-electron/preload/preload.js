@@ -43,6 +43,7 @@ const api = {
     openSdkDirectory: () => electron_1.ipcRenderer.invoke(ipc_channels_1.IPC_CHANNELS.SYSTEM_OPEN_SDK_DIR),
     openMascotWindow: () => electron_1.ipcRenderer.invoke(ipc_channels_1.IPC_CHANNELS.MASCOT_OPEN),
     closeMascotWindow: () => electron_1.ipcRenderer.invoke(ipc_channels_1.IPC_CHANNELS.MASCOT_CLOSE),
+    reportMascotReady: () => electron_1.ipcRenderer.invoke(ipc_channels_1.IPC_CHANNELS.MASCOT_RENDERER_READY),
     toggleMascotPassThrough: (forced) => electron_1.ipcRenderer.invoke(ipc_channels_1.IPC_CHANNELS.MASCOT_TOGGLE_PASS_THROUGH, forced),
     setMascotBounds: (bounds) => electron_1.ipcRenderer.invoke(ipc_channels_1.IPC_CHANNELS.MASCOT_SET_BOUNDS, bounds),
     showMascotContextMenu: () => electron_1.ipcRenderer.invoke(ipc_channels_1.IPC_CHANNELS.MASCOT_SHOW_CONTEXT_MENU),
@@ -58,6 +59,11 @@ const api = {
         const listener = (_ev, data) => cb(data);
         electron_1.ipcRenderer.on(ipc_channels_1.IPC_CHANNELS.EVENT_ACTIVE_CHARACTER_CHANGED, listener);
         return () => electron_1.ipcRenderer.removeListener(ipc_channels_1.IPC_CHANNELS.EVENT_ACTIVE_CHARACTER_CHANGED, listener);
+    },
+    onMascotStartupError: (cb) => {
+        const listener = (_ev, message) => cb(message);
+        electron_1.ipcRenderer.on(ipc_channels_1.IPC_CHANNELS.EVENT_MASCOT_STARTUP_ERROR, listener);
+        return () => electron_1.ipcRenderer.removeListener(ipc_channels_1.IPC_CHANNELS.EVENT_MASCOT_STARTUP_ERROR, listener);
     },
     onSettingsChanged: (cb) => {
         const listener = (_ev, data) => cb(data);

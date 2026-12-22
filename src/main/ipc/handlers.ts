@@ -45,6 +45,7 @@ export interface IpcDependencies {
   openStudioWindow: (navigateRoute?: string) => BrowserWindow;
   getMascotWindow: () => BrowserWindow | null;
   openMascotWindow: () => BrowserWindow;
+  markMascotRendererReady: (senderId: number) => void;
   closeMascotWindow: () => void;
   quitApp: () => void;
   applySettingsEffects: (settings: AppSettings) => void;
@@ -1097,7 +1098,7 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
       dbFilePath: store.getDbFilePath(),
       sdkDir: deps.sdkRootDir,
       updateCheckNote:
-        'Versão local 1.0.1 instalada. Sem servidor remoto de auto-atualização configurado.',
+        'Nenhum servidor remoto de atualização está configurado para esta instalação.',
     };
   });
 
@@ -1113,6 +1114,10 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
   });
 
   // Mascot Window
+  ipcMain.handle(IPC_CHANNELS.MASCOT_RENDERER_READY, (event) => {
+    deps.markMascotRendererReady(event.sender.id);
+  });
+
   ipcMain.handle(IPC_CHANNELS.MASCOT_OPEN, async () => {
     const win = deps.openMascotWindow();
     const updated = await store.updateSettings({ mascotVisible: true });
@@ -1147,7 +1152,7 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
       y: Number(bounds.y ?? 80),
       width: Number(bounds.width ?? 320),
       height: Number(bounds.height ?? 320),
-    });
+    }, typeof bounds.displayId === 'number' ? bounds.displayId : undefined);
     const mascot = deps.getMascotWindow();
     if (mascot && !mascot.isDestroyed()) {
       mascot.setBounds(safe);

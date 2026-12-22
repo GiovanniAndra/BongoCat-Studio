@@ -187,7 +187,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             }}
           >
             <span>
-              Atalhos: Pass-Through <code>{settings.globalShortcuts.togglePassThrough}</code> · Mascote{' '}
+              Atalhos: Menu do mascote <code>{settings.globalShortcuts.showMascotContextMenu}</code> ·
+              Pass-Through <code>{settings.globalShortcuts.togglePassThrough}</code> · Mascote{' '}
               <code>{settings.globalShortcuts.toggleMascotVisibility}</code> · Expressão{' '}
               <code>{settings.globalShortcuts.triggerNextExpression}</code>
             </span>

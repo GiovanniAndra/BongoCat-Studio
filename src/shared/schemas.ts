@@ -112,6 +112,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   // Atalhos
   globalShortcuts: {
     togglePassThrough: 'CommandOrControl+Shift+B',
+    showMascotContextMenu: 'CommandOrControl+Shift+K',
     toggleMascotVisibility: 'CommandOrControl+Shift+M',
     toggleInputCapture: 'CommandOrControl+Shift+I',
     triggerNextExpression: 'CommandOrControl+Shift+E',
@@ -260,6 +261,10 @@ export function sanitizeAppSettings(raw: unknown): AppSettings {
         typeof shortcuts.togglePassThrough === 'string' && shortcuts.togglePassThrough.trim()
           ? shortcuts.togglePassThrough
           : DEFAULT_APP_SETTINGS.globalShortcuts.togglePassThrough,
+      showMascotContextMenu:
+        typeof shortcuts.showMascotContextMenu === 'string' && shortcuts.showMascotContextMenu.trim()
+          ? shortcuts.showMascotContextMenu
+          : DEFAULT_APP_SETTINGS.globalShortcuts.showMascotContextMenu,
       toggleMascotVisibility:
         typeof shortcuts.toggleMascotVisibility === 'string' && shortcuts.toggleMascotVisibility.trim()
           ? shortcuts.toggleMascotVisibility

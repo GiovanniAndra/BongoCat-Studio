@@ -8,21 +8,19 @@ exports.applyMascotWindowSettings = applyMascotWindowSettings;
 exports.createMascotWindow = createMascotWindow;
 const electron_1 = require("electron");
 const node_path_1 = __importDefault(require("node:path"));
-function clampBoundsToDisplays(bounds) {
+const window_bounds_1 = require("../../shared/window-bounds");
+function clampBoundsToDisplays(bounds, displayId) {
     const displays = electron_1.screen.getAllDisplays();
-    const targetDisplay = displays.find((d) => {
-        const b = d.workArea;
-        return (bounds.x >= b.x - 100 &&
-            bounds.x <= b.x + b.width &&
-            bounds.y >= b.y - 100 &&
-            bounds.y <= b.y + b.height);
-    }) ?? electron_1.screen.getPrimaryDisplay();
-    const area = targetDisplay.workArea;
-    const width = Math.max(140, Math.min(900, bounds.width));
-    const height = Math.max(140, Math.min(900, bounds.height));
-    const x = Math.max(area.x - Math.floor(width / 2), Math.min(area.x + area.width - 40, bounds.x));
-    const y = Math.max(area.y - Math.floor(height / 2), Math.min(area.y + area.height - 40, bounds.y));
-    return { x, y, width, height };
+    const targetDisplay = displays.find((display) => display.id === displayId) ??
+        displays.find((display) => {
+            const area = display.workArea;
+            return (bounds.x >= area.x - 100 &&
+                bounds.x <= area.x + area.width &&
+                bounds.y >= area.y - 100 &&
+                bounds.y <= area.y + area.height);
+        }) ??
+        electron_1.screen.getPrimaryDisplay();
+    return (0, window_bounds_1.clampBoundsToWorkArea)(bounds, targetDisplay.workArea);
 }
 function applyMascotWindowSettings(win, settings) {
     if (win.isDestroyed())
@@ -42,12 +40,13 @@ function createMascotWindow(settings, onBoundsChanged) {
         y: settings.mascotPosition.y,
         width: settings.mascotSize.width,
         height: settings.mascotSize.height,
-    });
+    }, settings.mascotPosition.displayId);
     const win = new electron_1.BrowserWindow({
         x: safeBounds.x,
         y: safeBounds.y,
         width: safeBounds.width,
         height: safeBounds.height,
+        show: false,
         minWidth: 140,
         minHeight: 140,
         maxWidth: 900,
@@ -78,7 +77,7 @@ function createMascotWindow(settings, onBoundsChanged) {
             if (win.isDestroyed())
                 return;
             const b = win.getBounds();
-            onBoundsChanged({ x: b.x, y: b.y, width: b.width, height: b.height });
+            onBoundsChanged({ ...b, displayId: electron_1.screen.getDisplayMatching(b).id });
         }, 250);
     };
     win.on('moved', scheduleBoundsSave);

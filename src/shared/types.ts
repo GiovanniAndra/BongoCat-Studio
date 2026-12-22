@@ -458,6 +458,7 @@ export interface AppSettings {
   // Atalhos globais
   globalShortcuts: {
     togglePassThrough: string;
+    showMascotContextMenu: string;
     toggleMascotVisibility: string;
     toggleInputCapture: string;
     triggerNextExpression: string;

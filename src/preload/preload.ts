@@ -93,6 +93,7 @@ export interface BongoStudioApi {
 
   openMascotWindow(): Promise<AppSettings>;
   closeMascotWindow(): Promise<AppSettings>;
+  reportMascotReady(): Promise<void>;
   toggleMascotPassThrough(forced?: boolean): Promise<AppSettings>;
   setMascotBounds(bounds: {
     x: number;
@@ -117,10 +118,12 @@ export interface BongoStudioApi {
 
   onInputSignal(cb: (signal: SafeInputSignal) => void): () => void;
   onActiveCharacterChanged(cb: (project: CharacterProject | null) => void): () => void;
+  onMascotStartupError(cb: (message: string) => void): () => void;
   onSettingsChanged(cb: (settings: AppSettings) => void): () => void;
   onInputStatusChanged(cb: (status: InputTelemetrySnapshot) => void): () => void;
   onLive2DAction(cb: (action: Live2DActionTrigger) => void): () => void;
   onNavigateRoute(cb: (route: string) => void): () => void;
+  onShowMascotContextMenu(cb: () => void): () => void;
 }
 
 const api: BongoStudioApi = {
@@ -179,6 +182,7 @@ const api: BongoStudioApi = {
 
   openMascotWindow: () => ipcRenderer.invoke(IPC_CHANNELS.MASCOT_OPEN),
   closeMascotWindow: () => ipcRenderer.invoke(IPC_CHANNELS.MASCOT_CLOSE),
+  reportMascotReady: () => ipcRenderer.invoke(IPC_CHANNELS.MASCOT_RENDERER_READY),
   toggleMascotPassThrough: (forced) =>
     ipcRenderer.invoke(IPC_CHANNELS.MASCOT_TOGGLE_PASS_THROUGH, forced),
   setMascotBounds: (bounds) => ipcRenderer.invoke(IPC_CHANNELS.MASCOT_SET_BOUNDS, bounds),
@@ -199,6 +203,11 @@ const api: BongoStudioApi = {
     return () =>
       ipcRenderer.removeListener(IPC_CHANNELS.EVENT_ACTIVE_CHARACTER_CHANGED, listener);
   },
+  onMascotStartupError: (cb) => {
+    const listener = (_ev: Electron.IpcRendererEvent, message: string) => cb(message);
+    ipcRenderer.on(IPC_CHANNELS.EVENT_MASCOT_STARTUP_ERROR, listener);
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.EVENT_MASCOT_STARTUP_ERROR, listener);
+  },
   onSettingsChanged: (cb) => {
     const listener = (_ev: Electron.IpcRendererEvent, data: AppSettings) => cb(data);
     ipcRenderer.on(IPC_CHANNELS.EVENT_SETTINGS_CHANGED, listener);
@@ -218,6 +227,11 @@ const api: BongoStudioApi = {
     const listener = (_ev: Electron.IpcRendererEvent, route: string) => cb(route);
     ipcRenderer.on(IPC_CHANNELS.EVENT_NAVIGATE_ROUTE, listener);
     return () => ipcRenderer.removeListener(IPC_CHANNELS.EVENT_NAVIGATE_ROUTE, listener);
+  },
+  onShowMascotContextMenu: (cb) => {
+    const listener = () => cb();
+    ipcRenderer.on(IPC_CHANNELS.EVENT_SHOW_MASCOT_CONTEXT_MENU, listener);
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.EVENT_SHOW_MASCOT_CONTEXT_MENU, listener);
   },
 };
 

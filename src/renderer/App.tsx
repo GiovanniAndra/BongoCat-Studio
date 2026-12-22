@@ -43,6 +43,7 @@ export const App: React.FC = () => {
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [importModalTab, setImportModalTab] = useState<ImportTab>('png');
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
+  const [overlayStartupError, setOverlayStartupError] = useState<string | null>(null);
 
   const gamepadRef = useRef<GamepadInputService | null>(null);
 
@@ -98,6 +99,9 @@ export const App: React.FC = () => {
     const unsubInputStatus = window.bongoApi.onInputStatusChanged((st) => {
       setInputTelemetry(st);
     });
+    const unsubOverlayError = window.bongoApi.onMascotStartupError((message) => {
+      setOverlayStartupError(message);
+    });
     const unsubNav = window.bongoApi.onNavigateRoute((target) => {
       setRoute(target as StudioRoute);
     });
@@ -110,6 +114,7 @@ export const App: React.FC = () => {
       unsubSettings();
       unsubActive();
       unsubInputStatus();
+      unsubOverlayError();
       unsubNav();
       clearInterval(telemetryInterval);
       gp.stop();
@@ -238,6 +243,17 @@ export const App: React.FC = () => {
       />
 
       <main className="studio-main">
+        {overlayStartupError && (
+          <div
+            className="alert-box error"
+            style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
+          >
+            <span>Falha no Overlay: {overlayStartupError}</span>
+            <button type="button" className="btn btn-sm" onClick={() => setOverlayStartupError(null)}>
+              Fechar
+            </button>
+          </div>
+        )}
         {statusBanner && (
           <div className="alert-box success" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span>{statusBanner}</span>
